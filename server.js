@@ -233,7 +233,7 @@ app.post('/test-links', async (req, res) => {
     res.json({
       url: url,
       totalLinksFound: matches.length,
-      links: matches.slice(0, 20),
+      links: matches.slice(0, 10),
       htmlLength: response.data.length
     });
 
