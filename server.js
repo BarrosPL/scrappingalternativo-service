@@ -40,15 +40,15 @@ app.post('/scrape', async (req, res) => {
   try {
     console.log('🚀 Iniciando scraping para:', url);
     
-    // Construir URL da ScrapingBee
-    const scrapingbeeUrl = `https://app.scrapingbee.com/api/v1/?api_key=${SCRAPINGBEE_API_KEY}&url=${encodeURIComponent(url)}&render_js=true&block_ads=true&timeout=30000`;
+    // 🔥 URL OTIMIZADA DO SCRAPINGBEE - MAIS RECURSOS
+    const scrapingbeeUrl = `https://app.scrapingbee.com/api/v1/?api_key=${SCRAPINGBEE_API_KEY}&url=${encodeURIComponent(url)}&render_js=true&block_ads=true&timeout=30000&wait=2000&premium_proxy=true`;
     
     console.log('📤 Chamando ScrapingBee API...');
     
     const response = await axios.get(scrapingbeeUrl, {
       headers: {
         'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36'
       },
       timeout: 35000,
       responseType: 'text'
@@ -68,34 +68,103 @@ app.post('/scrape', async (req, res) => {
         .trim()
         .substring(0, 50000);
 
-      // Extrair links
-      const linkRegex = /href=["']([^"']+)["']/gi;
-      const matches = [];
-      let match;
+      // 🔥 EXTRAÇÃO MELHORADA DE LINKS
+      console.log('🔍 Extraindo links...');
       
-      while ((match = linkRegex.exec(response.data)) !== null) {
-        matches.push(match[1]);
-      }
+      // Múltiplos padrões para capturar mais links
+      const linkPatterns = [
+        /href=["']([^"']+)["']/gi,           // href="..."
+        /src=["']([^"']+)["']/gi,            // src="..."
+        /action=["']([^"']+)["']/gi,         // form action="..."
+        /data-href=["']([^"']+)["']/gi,      // data-href="..."
+        /data-url=["']([^"']+)["']/gi,       // data-url="..."
+        /content=["']([^"']+)["']/gi         // meta content="..."
+      ];
 
-      const links = matches
+      const allMatches = [];
+      
+      // Buscar em todos os padrões
+      linkPatterns.forEach(pattern => {
+        let match;
+        while ((match = pattern.exec(response.data)) !== null) {
+          allMatches.push(match[1]);
+        }
+      });
+
+      console.log(`📎 Links brutos encontrados: ${allMatches.length}`);
+
+      // 🔥 PROCESSAMENTO MELHORADO DE LINKS
+      const processedLinks = allMatches
         .map(link => {
           try {
-            if (link.startsWith('/')) {
-              const urlObj = new URL(url);
-              return urlObj.origin + link;
+            // Limpar link
+            let cleanLink = link.split('#')[0].split('?')[0];
+            
+            // Ignorar links inválidos
+            if (cleanLink.startsWith('javascript:') || 
+                cleanLink.startsWith('mailto:') || 
+                cleanLink.startsWith('tel:') ||
+                cleanLink.startsWith('data:') ||
+                cleanLink.trim() === '' ||
+                cleanLink === '/' ||
+                cleanLink === '#') {
+              return null;
             }
-            return link.startsWith('http') ? link : null;
+
+            // Resolver URLs relativas
+            if (cleanLink.startsWith('/')) {
+              const urlObj = new URL(url);
+              return urlObj.origin + cleanLink;
+            }
+            
+            // Se já é URL absoluta
+            if (cleanLink.startsWith('http')) {
+              return cleanLink;
+            }
+            
+            // URLs relativas sem barra
+            if (!cleanLink.startsWith('http') && !cleanLink.startsWith('/')) {
+              const urlObj = new URL(url);
+              // Verificar se é um caminho relativo válido
+              if (cleanLink.includes('.') || cleanLink.length > 3) {
+                // Adicionar barra se necessário
+                const basePath = urlObj.pathname.endsWith('/') ? urlObj.pathname : urlObj.pathname + '/';
+                return urlObj.origin + basePath + cleanLink;
+              }
+            }
+
+            return null;
           } catch (e) {
+            console.log('❌ Erro processando link:', link, e.message);
             return null;
           }
         })
-        .filter(link => link && link.includes(new URL(url).hostname))
-        .slice(0, 10);
+        .filter(link => {
+          // Filtrar links válidos
+          if (!link) return false;
+          
+          try {
+            const linkObj = new URL(link);
+            const originalObj = new URL(url);
+            
+            // Manter links do mesmo domínio OU domínios externos relevantes
+            const isSameDomain = linkObj.hostname === originalObj.hostname;
+            const isSubdomain = linkObj.hostname.endsWith('.' + originalObj.hostname);
+            const isCommonDomain = linkObj.hostname.includes('.com') || 
+                                 linkObj.hostname.includes('.org') || 
+                                 linkObj.hostname.includes('.net') ||
+                                 linkObj.hostname.includes('.io');
+            
+            return isSameDomain || isSubdomain || isCommonDomain;
+          } catch (e) {
+            return false;
+          }
+        })
+        // Remover duplicatas
+        .filter((link, index, array) => array.indexOf(link) === index)
+        .slice(0, 15);  // 🔥 Pegar mais links
 
-      console.log('🎉 Scraping finalizado!', {
-        textLength: text.length,
-        linksFound: links.length
-      });
+      console.log(`🎯 Links processados: ${processedLinks.length}`, processedLinks);
 
       return res.json({
         url: url,
@@ -103,11 +172,16 @@ app.post('/scrape', async (req, res) => {
         success: true,
         method: 'scrapingbee',
         mainContent: text,
-        links: links,
+        links: processedLinks,
         contentLength: text.length,
-        linksFound: links.length,
+        linksFound: processedLinks.length,
         fallbackUsed: true,
-        timestamp: new Date().toISOString()
+        timestamp: new Date().toISOString(),
+        // 🔥 INFO ADICIONAL PARA DEBUG
+        debugInfo: {
+          rawLinksFound: allMatches.length,
+          patternsUsed: linkPatterns.length
+        }
       });
     } else {
       throw new Error(`HTTP ${response.status}: ${response.statusText}`);
@@ -128,12 +202,53 @@ app.post('/scrape', async (req, res) => {
   }
 });
 
+// 🔥 NOVO ENDPOINT PARA TESTE RÁPIDO
+app.post('/test-links', async (req, res) => {
+  const { url } = req.body;
+  
+  if (!url) {
+    return res.status(400).json({ error: 'URL required' });
+  }
+
+  try {
+    const scrapingbeeUrl = `https://app.scrapingbee.com/api/v1/?api_key=${SCRAPINGBEE_API_KEY}&url=${encodeURIComponent(url)}&render_js=true&block_ads=true&timeout=30000&wait=2000`;
+    
+    const response = await axios.get(scrapingbeeUrl, {
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'
+      },
+      timeout: 35000,
+      responseType: 'text'
+    });
+
+    // Apenas extrair e retornar links para debug
+    const linkRegex = /href=["']([^"']+)["']/gi;
+    const matches = [];
+    let match;
+    
+    while ((match = linkRegex.exec(response.data)) !== null) {
+      matches.push(match[1]);
+    }
+
+    res.json({
+      url: url,
+      totalLinksFound: matches.length,
+      links: matches.slice(0, 20),
+      htmlLength: response.data.length
+    });
+
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
 // Endpoint de status
 app.get('/status', (req, res) => {
   res.json({
     status: 'online',
     service: 'ScrapingBee Microservice',
-    version: '1.0.0',
+    version: '2.0.0', // 🔥 Versão atualizada
+    features: 'Improved link extraction',
     timestamp: new Date().toISOString()
   });
 });
@@ -150,7 +265,8 @@ app.use((error, req, res, next) => {
 
 // Iniciar servidor
 app.listen(PORT, () => {
-  console.log(`🟢 ScrapingBee Microservice running on port ${PORT}`);
+  console.log(`🟢 ScrapingBee Microservice v2.0 running on port ${PORT}`);
   console.log(`🔗 Health check: http://localhost:${PORT}/`);
   console.log(`🔗 Status: http://localhost:${PORT}/status`);
+  console.log(`🔗 Test links: http://localhost:${PORT}/test-links`);
 });
