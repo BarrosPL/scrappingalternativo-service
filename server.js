@@ -162,7 +162,7 @@ app.post('/scrape', async (req, res) => {
         })
         // Remover duplicatas
         .filter((link, index, array) => array.indexOf(link) === index)
-        .slice(0, 15);  // 🔥 Pegar mais links
+        .slice(0, 10);  //  Pegar mais links
 
       console.log(`🎯 Links processados: ${processedLinks.length}`, processedLinks);
 
